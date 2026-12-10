@@ -15,20 +15,20 @@ export default function Profile() {
   const [showSpin, setShowSpin] = useState(false);
   const [wishlist, setWishlist] = useState([]);
   const [tab, setTab] = useState('profile');
-  const [profileForm, setProfileForm] = useState({ name: '', mood: 'all', password: '' });
+  const [profileForm, setProfileForm] = useState({ name: '', mood: 'all', phone: '', password: '' });
 
   useEffect(() => {
     if (!user) { navigate('/login'); return; }
     refreshProfile();
     api.get('/auth/profile').then(r => {
       setWishlist(r.data.wishlist || []);
-      setProfileForm({ name: r.data.name, mood: r.data.mood || 'all', password: '' });
+      setProfileForm({ name: r.data.name, mood: r.data.mood || 'all', phone: r.data.phone || '', password: '' });
     }).catch(() => {});
   }, []);
 
   const saveProfile = async () => {
     try {
-      await api.put('/auth/profile', { name: profileForm.name, mood: profileForm.mood, ...(profileForm.password ? { password: profileForm.password } : {}) });
+      await api.put('/auth/profile', { name: profileForm.name, mood: profileForm.mood, phone: profileForm.phone, ...(profileForm.password ? { password: profileForm.password } : {}) });
       await refreshProfile();
       toast.success('Profile updated!');
     } catch { toast.error('Update failed'); }
@@ -110,6 +110,22 @@ export default function Profile() {
             <div className="grid md:grid-cols-2 gap-4">
               <div><label className="text-xs text-slate-400 block mb-1">Name</label><input value={profileForm.name} onChange={e => setProfileForm(f => ({ ...f, name: e.target.value }))} className="w-full" /></div>
               <div><label className="text-xs text-slate-400 block mb-1">Email</label><input defaultValue={user.email} disabled className="w-full opacity-60" /></div>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">
+                  Mobile Number <span className="text-slate-600">(SMS alerts)</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-mono">+91</span>
+                  <input
+                    type="tel"
+                    value={profileForm.phone}
+                    onChange={e => setProfileForm(f => ({ ...f, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
+                    placeholder="10-digit mobile"
+                    className="w-full pl-12 font-mono"
+                    maxLength={10}
+                  />
+                </div>
+              </div>
               <div>
                 <label className="text-xs text-slate-400 block mb-1">Preferred Mood</label>
                 <select value={profileForm.mood} onChange={e => setProfileForm(f => ({ ...f, mood: e.target.value }))} className="w-full">

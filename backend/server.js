@@ -38,6 +38,8 @@ app.use('/api/products', (req, res, next) => {
 app.use('/api/auth',     require('./routes/auth'));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/orders',   require('./routes/orders'));
+app.use('/api/payment',  require('./routes/payment'));
+app.use('/api/admin',    require('./routes/admin'));
 app.use('/api/ai',       require('./routes/ai'));
 
 app.get('/api/seed', async (_, res) => {

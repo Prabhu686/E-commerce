@@ -4,12 +4,12 @@ const User = require('../models/User');
 const genToken = (id) => jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '30d' });
 
 const register = async (req, res) => {
-  const { name, email, password } = req.body;
+  const { name, email, password, phone } = req.body;
   if (await User.findOne({ email }))
     return res.status(400).json({ message: 'Email already exists' });
-  const user = await User.create({ name, email, password });
+  const user = await User.create({ name, email, password, phone: phone || '' });
   res.status(201).json({
-    _id: user._id, name: user.name, email: user.email,
+    _id: user._id, name: user.name, email: user.email, phone: user.phone,
     role: user.role, loyaltyPoints: user.loyaltyPoints,
     loyaltyLevel: user.loyaltyLevel, token: genToken(user._id),
   });
@@ -21,7 +21,7 @@ const login = async (req, res) => {
   if (!user || !(await user.matchPassword(password)))
     return res.status(401).json({ message: 'Invalid credentials' });
   res.json({
-    _id: user._id, name: user.name, email: user.email,
+    _id: user._id, name: user.name, email: user.email, phone: user.phone,
     role: user.role, loyaltyPoints: user.loyaltyPoints,
     loyaltyLevel: user.loyaltyLevel, discountCoupon: user.discountCoupon,
     token: genToken(user._id),
@@ -37,9 +37,10 @@ const updateProfile = async (req, res) => {
   const user = await User.findById(req.user._id);
   user.name = req.body.name || user.name;
   user.mood = req.body.mood || user.mood;
+  if (req.body.phone !== undefined) user.phone = req.body.phone;
   if (req.body.password) user.password = req.body.password;
   await user.save();
-  res.json({ name: user.name, mood: user.mood });
+  res.json({ name: user.name, mood: user.mood, phone: user.phone });
 };
 
 const spinWheel = async (req, res) => {

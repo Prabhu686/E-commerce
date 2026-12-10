@@ -23,6 +23,10 @@ const orderSchema = new mongoose.Schema({
   shippingPrice: { type: Number, default: 0 },
   discountAmount: { type: Number, default: 0 },
   totalPrice: Number,
+  paymentResult: {
+    razorpayOrderId: { type: String, default: null },
+    razorpayPaymentId: { type: String, default: null },
+  },
   isPaid: { type: Boolean, default: false },
   paidAt: Date,
   isDelivered: { type: Boolean, default: false },

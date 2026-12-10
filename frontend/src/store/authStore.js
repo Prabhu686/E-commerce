@@ -24,10 +24,10 @@ const useAuthStore = create((set, get) => ({
     }
   },
 
-  register: async (name, email, password) => {
+  register: async (name, email, password, phone = '') => {
     set({ loading: true, error: null });
     try {
-      const { data } = await api.post('/auth/register', { name, email, password });
+      const { data } = await api.post('/auth/register', { name, email, password, phone });
       localStorage.setItem('nexaUser', JSON.stringify(data));
       set({ user: data, loading: false, error: null });
       return data;

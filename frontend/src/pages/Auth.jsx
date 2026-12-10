@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 
 export default function Auth() {
   const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', phone: '' });
   const [showPass, setShowPass] = useState(false);
   const { login, register, loading, error } = useAuthStore();
   const navigate = useNavigate();
@@ -17,7 +17,7 @@ export default function Auth() {
         await login(form.email, form.password);
         toast.success('Welcome back!', { style: { background: '#1a1a2e', color: '#e2e8f0', border: '1px solid #10b981' } });
       } else {
-        await register(form.name, form.email, form.password);
+        await register(form.name, form.email, form.password, form.phone);
         toast.success('Account created successfully!', { style: { background: '#1a1a2e', color: '#e2e8f0', border: '1px solid #10b981' } });
       }
       navigate('/');
@@ -118,6 +118,26 @@ export default function Auth() {
                   required
                   className="w-full"
                 />
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <div>
+                <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 block">
+                  Mobile Number <span className="text-slate-600 normal-case font-normal">(for order SMS alerts)</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-mono">+91</span>
+                  <input
+                    type="tel"
+                    value={form.phone}
+                    onChange={e => setForm(f => ({ ...f, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
+                    placeholder="10-digit mobile number"
+                    className="w-full pl-12 font-mono"
+                    maxLength={10}
+                  />
+                </div>
+                <p className="text-xs text-slate-600 mt-1">You'll receive order confirmation & delivery SMS on this number.</p>
               </div>
             )}
 

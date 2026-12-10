@@ -1,6 +1,7 @@
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const User = require('../models/User');
+const { sendSMS } = require('../services/smsService');
 
 const COUPONS = {
   SPIN5: 5, SPIN10: 10, SPIN15: 15, SPIN20: 20, FREESHIP: 0,
@@ -45,6 +46,18 @@ const createOrder = async (req, res) => {
   user.updateLoyaltyLevel();
   await user.save();
 
+  // Send SMS confirmation to registered number
+  if (user.phone) {
+    const itemNames = order.items.map(i => i.name).join(', ');
+    const smsText =
+      `NexaShop: Order #${order._id.toString().slice(-8).toUpperCase()} placed! ` +
+      `Items: ${itemNames.length > 60 ? itemNames.slice(0, 57) + '...' : itemNames}. ` +
+      `Total: Rs.${Math.round(order.totalPrice)}. ` +
+      `Payment: ${order.paymentMethod}. ` +
+      `You earned ${order.loyaltyEarned} loyalty pts. Thank you!`;
+    sendSMS(user.phone, smsText);
+  }
+
   res.status(201).json(order);
 };
 
@@ -56,12 +69,21 @@ const getOrderById = async (req, res) => {
 };
 
 const payOrder = async (req, res) => {
-  const order = await Order.findById(req.params.id);
+  const order = await Order.findById(req.params.id).populate('user', 'name phone');
   if (!order) return res.status(404).json({ message: 'Not found' });
   order.isPaid = true;
   order.paidAt = new Date();
   order.status = 'processing';
   await order.save();
+
+  // SMS payment confirmation
+  if (order.user?.phone) {
+    const smsText =
+      `NexaShop: Payment confirmed for Order #${order._id.toString().slice(-8).toUpperCase()}. ` +
+      `Amount: Rs.${Math.round(order.totalPrice)} via ${order.paymentMethod}. Your order is now being processed!`;
+    sendSMS(order.user.phone, smsText);
+  }
+
   res.json(order);
 };
 
@@ -76,12 +98,26 @@ const getAllOrders = async (req, res) => {
 };
 
 const updateOrderStatus = async (req, res) => {
-  const order = await Order.findById(req.params.id);
+  const order = await Order.findById(req.params.id).populate('user', 'name phone');
   if (!order) return res.status(404).json({ message: 'Not found' });
   order.status = req.body.status;
   if (req.body.status === 'delivered') { order.isDelivered = true; order.deliveredAt = new Date(); }
   if (req.body.trackingNumber !== undefined) order.trackingNumber = req.body.trackingNumber;
   await order.save();
+
+  // SMS on key status changes
+  const smsStatuses = {
+    shipped: `NexaShop: Order #${order._id.toString().slice(-8).toUpperCase()} has been SHIPPED! ` +
+      `${order.trackingNumber ? `Tracking: ${order.trackingNumber}. ` : ''}Expected delivery in 3-5 days.`,
+    delivered: `NexaShop: Order #${order._id.toString().slice(-8).toUpperCase()} has been DELIVERED! ` +
+      `We hope you enjoy your purchase. Rate your experience on the app.`,
+    cancelled: `NexaShop: Order #${order._id.toString().slice(-8).toUpperCase()} has been CANCELLED. ` +
+      `Refund of Rs.${Math.round(order.totalPrice)} will be processed in 5-7 days if paid online.`,
+  };
+  if (order.user?.phone && smsStatuses[req.body.status]) {
+    sendSMS(order.user.phone, smsStatuses[req.body.status]);
+  }
+
   res.json(order);
 };
 
