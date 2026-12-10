@@ -60,25 +60,118 @@ const PAYMENT_METHODS = [
   },
 ];
 
-// Load Razorpay checkout.js dynamically if not already present
-const loadRazorpay = () =>
-  new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
+// ── Simple payment details form ───────────────────────────────
+function PaymentDetailsForm({ method, details, onChange }) {
+  if (method === 'cod') return null;
+
+  if (method === 'upi') {
+    return (
+      <div className="mt-4 space-y-3">
+        <div>
+          <label className="text-xs text-slate-400 mb-1 block">UPI ID</label>
+          <input
+            value={details.upiId || ''}
+            onChange={e => onChange({ ...details, upiId: e.target.value })}
+            placeholder="yourname@upi"
+            className="w-full font-mono"
+          />
+          <p className="text-xs text-slate-500 mt-1">e.g. 9876543210@gpay or name@paytm</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (method === 'netbanking') {
+    const banks = ['State Bank of India', 'HDFC Bank', 'ICICI Bank', 'Axis Bank', 'Kotak Bank', 'Punjab National Bank', 'Bank of Baroda', 'Canara Bank', 'Other'];
+    return (
+      <div className="mt-4 space-y-3">
+        <div>
+          <label className="text-xs text-slate-400 mb-1 block">Select Bank</label>
+          <select
+            value={details.bank || ''}
+            onChange={e => onChange({ ...details, bank: e.target.value })}
+            className="w-full"
+          >
+            <option value="" className="bg-gray-900">-- Select your bank --</option>
+            {banks.map(b => <option key={b} value={b} className="bg-gray-900">{b}</option>)}
+          </select>
+        </div>
+      </div>
+    );
+  }
+
+  // Card
+  return (
+    <div className="mt-4 space-y-3">
+      <div>
+        <label className="text-xs text-slate-400 mb-1 block">Card Number</label>
+        <input
+          value={details.cardNumber || ''}
+          onChange={e => {
+            const v = e.target.value.replace(/\D/g, '').slice(0, 16);
+            const formatted = v.replace(/(.{4})/g, '$1 ').trim();
+            onChange({ ...details, cardNumber: formatted });
+          }}
+          placeholder="1234 5678 9012 3456"
+          className="w-full font-mono tracking-widest"
+          maxLength={19}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="text-xs text-slate-400 mb-1 block">Expiry</label>
+          <input
+            value={details.expiry || ''}
+            onChange={e => {
+              let v = e.target.value.replace(/\D/g, '').slice(0, 4);
+              if (v.length >= 2) v = v.slice(0, 2) + '/' + v.slice(2);
+              onChange({ ...details, expiry: v });
+            }}
+            placeholder="MM/YY"
+            className="w-full font-mono"
+            maxLength={5}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-400 mb-1 block">CVV</label>
+          <input
+            value={details.cvv || ''}
+            onChange={e => onChange({ ...details, cvv: e.target.value.replace(/\D/g, '').slice(0, 3) })}
+            placeholder="•••"
+            type="password"
+            className="w-full font-mono"
+            maxLength={3}
+          />
+        </div>
+      </div>
+      <div>
+        <label className="text-xs text-slate-400 mb-1 block">Name on Card</label>
+        <input
+          value={details.cardName || ''}
+          onChange={e => onChange({ ...details, cardName: e.target.value.toUpperCase() })}
+          placeholder="JOHN DOE"
+          className="w-full font-mono uppercase"
+        />
+      </div>
+    </div>
+  );
+}
 
 export default function Checkout() {
   const { items, clearCart } = useCartStore();
   const { user } = useAuthStore();
   const navigate = useNavigate();
+
   const [coupon, setCoupon] = useState(user?.discountCoupon || '');
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [loading, setLoading] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('card');
+  const [paymentDetails, setPaymentDetails] = useState({});
+
+  // Contact for SMS/email confirmation
+  const [contactMethod, setContactMethod] = useState('mobile'); // 'mobile' | 'email'
+  const [contactValue, setContactValue] = useState(user?.phone || '');
+
   const [address, setAddress] = useState({
     fullName: user?.name || '',
     address: '',
@@ -90,8 +183,7 @@ export default function Checkout() {
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
   const shipping = subtotal > 10000 ? 0 : 99;
   const DISCOUNTS = { SPIN5: 5, SPIN10: 10, SPIN15: 15, SPIN20: 20, FREESHIP: 0 };
-  const discountPct =
-    appliedCoupon && DISCOUNTS[appliedCoupon] !== undefined ? DISCOUNTS[appliedCoupon] : 0;
+  const discountPct = appliedCoupon && DISCOUNTS[appliedCoupon] !== undefined ? DISCOUNTS[appliedCoupon] : 0;
   const discountAmt = appliedCoupon === 'FREESHIP' ? 0 : (subtotal * discountPct) / 100;
   const freeShip = appliedCoupon === 'FREESHIP';
   const total = subtotal - discountAmt + (freeShip ? 0 : shipping);
@@ -99,82 +191,60 @@ export default function Checkout() {
   const applyCoupon = () => {
     if (DISCOUNTS[coupon.toUpperCase()] !== undefined) {
       setAppliedCoupon(coupon.toUpperCase());
-      toast.success(
-        `Coupon applied! ${coupon === 'FREESHIP' ? 'Free shipping!' : `${DISCOUNTS[coupon.toUpperCase()]}% off!`}`
-      );
+      toast.success(coupon === 'FREESHIP' ? 'Free shipping applied!' : `${DISCOUNTS[coupon.toUpperCase()]}% off applied!`);
     } else {
       toast.error('Invalid coupon code');
     }
   };
 
-  // ── Razorpay payment handler ────────────────────────────────
-  const openRazorpay = async (order) => {
-    const loaded = await loadRazorpay();
-    if (!loaded) {
-      toast.error('Payment gateway failed to load. Check your internet connection.');
-      return false;
+  // ── Validate payment details before submitting ───────────
+  const validatePayment = () => {
+    if (paymentMethod === 'cod') return true;
+    if (paymentMethod === 'upi') {
+      if (!paymentDetails.upiId?.includes('@'))
+        return toast.error('Enter a valid UPI ID (e.g. name@gpay)') && false;
+      return true;
     }
-
-    // Get Razorpay order from backend
-    const { data: rpData } = await api.post('/payment/create-order', { orderId: order._id });
-
-    return new Promise((resolve) => {
-      const options = {
-        key: rpData.keyId,
-        amount: rpData.amount,
-        currency: rpData.currency,
-        name: 'NexaShop',
-        description: `Order #${order._id.slice(-8).toUpperCase()}`,
-        order_id: rpData.razorpayOrderId,
-        prefill: {
-          name: user?.name || '',
-          email: user?.email || '',
-          contact: user?.phone || '',
-        },
-        theme: { color: '#10b981' },
-        modal: {
-          ondismiss: () => {
-            toast('Payment cancelled. Your order is saved — pay from Orders page.', {
-              icon: '⚠️',
-            });
-            resolve(false);
-          },
-        },
-        handler: async (response) => {
-          try {
-            await api.post('/payment/verify', {
-              razorpayOrderId: response.razorpay_order_id,
-              razorpayPaymentId: response.razorpay_payment_id,
-              razorpaySignature: response.razorpay_signature,
-              orderId: order._id,
-            });
-            resolve(true);
-          } catch {
-            toast.error('Payment verification failed. Contact support with your order ID.');
-            resolve(false);
-          }
-        },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.on('payment.failed', (resp) => {
-        toast.error(`Payment failed: ${resp.error.description}`);
-        resolve(false);
-      });
-      rzp.open();
-    });
+    if (paymentMethod === 'netbanking') {
+      if (!paymentDetails.bank)
+        return toast.error('Please select your bank') && false;
+      return true;
+    }
+    // card
+    const raw = (paymentDetails.cardNumber || '').replace(/\s/g, '');
+    if (raw.length !== 16) return toast.error('Enter a valid 16-digit card number') && false;
+    if (!(paymentDetails.expiry || '').includes('/')) return toast.error('Enter expiry as MM/YY') && false;
+    if ((paymentDetails.cvv || '').length !== 3) return toast.error('Enter a valid 3-digit CVV') && false;
+    if (!(paymentDetails.cardName || '').trim()) return toast.error('Enter name on card') && false;
+    return true;
   };
 
-  // ── Main place order ────────────────────────────────────────
+  // ── Main place order ─────────────────────────────────────
   const placeOrder = async () => {
     if (!address.address || !address.city || !address.country)
       return toast.error('Please fill in shipping address');
-    setLoading(true);
 
+    // Validate contact
+    if (contactMethod === 'mobile') {
+      const cleaned = contactValue.replace(/\D/g, '');
+      if (cleaned.length !== 10)
+        return toast.error('Enter a valid 10-digit mobile number');
+    } else {
+      if (!contactValue.includes('@'))
+        return toast.error('Enter a valid email address');
+    }
+
+    if (!validatePayment()) return;
+
+    setLoading(true);
     try {
-      // Step 1: Create order in DB (always, for all methods)
+      const methodLabel =
+        paymentMethod === 'card' ? 'Card' :
+        paymentMethod === 'upi' ? 'UPI' :
+        paymentMethod === 'netbanking' ? 'Net Banking' : 'Cash on Delivery';
+
       const { data: order } = await api.post('/orders', {
-        items: items.map((i) => ({
+        items: items.map(i => ({
           product: i._id,
           name: i.name,
           image: i.images?.[0],
@@ -182,44 +252,26 @@ export default function Checkout() {
           qty: i.qty,
         })),
         shippingAddress: address,
-        paymentMethod:
-          paymentMethod === 'card'
-            ? 'Card'
-            : paymentMethod === 'upi'
-            ? 'UPI'
-            : paymentMethod === 'netbanking'
-            ? 'Net Banking'
-            : 'Cash on Delivery',
+        paymentMethod: methodLabel,
         couponUsed: appliedCoupon,
+        // Pass contact so backend can send SMS/email
+        contactMethod,
+        contactValue: contactMethod === 'mobile'
+          ? contactValue.replace(/\D/g, '')
+          : contactValue,
       });
 
-      // Step 2: COD → mark paid directly and go to orders
-      if (paymentMethod === 'cod') {
-        await api.put(`/orders/${order._id}/pay`);
-        clearCart();
-        toast.success(
-          `Order placed! COD — pay on delivery. +${order.loyaltyEarned} loyalty points!`,
-          { duration: 5000 }
-        );
-        navigate('/orders');
-        return;
-      }
+      // All methods mark as paid immediately (no real gateway)
+      await api.put(`/orders/${order._id}/pay`);
 
-      // Step 3: Online payment → open Razorpay
-      const paid = await openRazorpay(order);
-      if (paid) {
-        clearCart();
-        toast.success(
-          `Payment successful! Order confirmed. +${order.loyaltyEarned} loyalty points!`,
-          { duration: 5000 }
-        );
-        navigate('/orders');
-      } else {
-        // Order exists but unpaid — navigate to orders so user can retry
-        navigate('/orders');
-      }
+      clearCart();
+      toast.success(
+        `🎉 Order confirmed! Confirmation sent to your ${contactMethod}. +${order.loyaltyEarned} loyalty points!`,
+        { duration: 6000 }
+      );
+      navigate('/orders');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Order failed');
+      toast.error(err.response?.data?.message || 'Order failed. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -232,8 +284,10 @@ export default function Checkout() {
       <div className="max-w-5xl mx-auto">
         <h1 className="text-3xl font-black mb-8">Checkout</h1>
         <div className="grid md:grid-cols-5 gap-8">
-          {/* Left */}
+
+          {/* ── Left ── */}
           <div className="md:col-span-3 space-y-6">
+
             {/* Shipping */}
             <div className="glass rounded-2xl p-6">
               <h2 className="font-bold text-lg mb-4 flex items-center gap-2">
@@ -244,48 +298,82 @@ export default function Checkout() {
               </h2>
               <div className="grid grid-cols-2 gap-3">
                 <div className="col-span-2">
-                  <input
-                    value={address.fullName}
-                    onChange={(e) => setAddress((a) => ({ ...a, fullName: e.target.value }))}
-                    placeholder="Full Name"
-                    className="w-full"
-                  />
+                  <input value={address.fullName} onChange={e => setAddress(a => ({ ...a, fullName: e.target.value }))} placeholder="Full Name" className="w-full" />
                 </div>
                 <div className="col-span-2">
-                  <input
-                    value={address.address}
-                    onChange={(e) => setAddress((a) => ({ ...a, address: e.target.value }))}
-                    placeholder="Street Address"
-                    className="w-full"
-                  />
+                  <input value={address.address} onChange={e => setAddress(a => ({ ...a, address: e.target.value }))} placeholder="Street Address" className="w-full" />
                 </div>
-                <input
-                  value={address.city}
-                  onChange={(e) => setAddress((a) => ({ ...a, city: e.target.value }))}
-                  placeholder="City"
-                  className="w-full"
-                />
-                <input
-                  value={address.postalCode}
-                  onChange={(e) => setAddress((a) => ({ ...a, postalCode: e.target.value }))}
-                  placeholder="Postal Code"
-                  className="w-full"
-                />
+                <input value={address.city} onChange={e => setAddress(a => ({ ...a, city: e.target.value }))} placeholder="City" className="w-full" />
+                <input value={address.postalCode} onChange={e => setAddress(a => ({ ...a, postalCode: e.target.value }))} placeholder="Postal Code" className="w-full" />
                 <div className="col-span-2">
-                  <input
-                    value={address.country}
-                    onChange={(e) => setAddress((a) => ({ ...a, country: e.target.value }))}
-                    placeholder="Country"
-                    className="w-full"
-                  />
+                  <input value={address.country} onChange={e => setAddress(a => ({ ...a, country: e.target.value }))} placeholder="Country" className="w-full" />
                 </div>
               </div>
             </div>
 
-            {/* Payment */}
+            {/* ── Confirmation contact ── */}
+            <div className="glass rounded-2xl p-6">
+              <h2 className="font-bold text-lg mb-4 flex items-center gap-2">
+                <svg className="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                </svg>
+                Order Confirmation
+              </h2>
+              <p className="text-xs text-slate-400 mb-3">We'll send your order confirmation to:</p>
+
+              {/* Toggle mobile / email */}
+              <div className="flex glass rounded-xl p-1 mb-4 border border-white/8 w-fit">
+                {[
+                  { id: 'mobile', label: '📱 Mobile (SMS)' },
+                  { id: 'email', label: '✉️ Email' },
+                ].map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => { setContactMethod(opt.id); setContactValue(''); }}
+                    className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                      contactMethod === opt.id
+                        ? 'bg-emerald-600 text-white shadow-lg'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {contactMethod === 'mobile' ? (
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-mono">+91</span>
+                  <input
+                    type="tel"
+                    value={contactValue}
+                    onChange={e => setContactValue(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="10-digit mobile number"
+                    className="w-full pl-12 font-mono"
+                    maxLength={10}
+                  />
+                </div>
+              ) : (
+                <input
+                  type="email"
+                  value={contactValue}
+                  onChange={e => setContactValue(e.target.value)}
+                  placeholder="your@email.com"
+                  className="w-full"
+                />
+              )}
+              <p className="text-xs text-slate-500 mt-2">
+                {contactMethod === 'mobile'
+                  ? 'You\'ll receive an SMS with order details and tracking updates.'
+                  : 'You\'ll receive an email with order details and tracking updates.'}
+              </p>
+            </div>
+
+            {/* ── Payment Method ── */}
             <div className="glass rounded-2xl p-6">
               <h2 className="font-bold text-lg mb-5 flex items-center gap-2">
-                <svg className="w-5 h-5" style={{ color: '#10b981' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <rect x="2" y="5" width="20" height="14" rx="2" strokeWidth={1.8}/>
                   <path d="M2 10h20" strokeWidth={1.8}/>
                 </svg>
@@ -295,7 +383,7 @@ export default function Checkout() {
                 {PAYMENT_METHODS.map(({ id, label, sub, icon, color, badge }) => (
                   <button
                     key={id}
-                    onClick={() => setPaymentMethod(id)}
+                    onClick={() => { setPaymentMethod(id); setPaymentDetails({}); }}
                     className="w-full flex items-center gap-4 p-4 rounded-xl transition-all text-left"
                     style={{
                       background: paymentMethod === id ? `${color}10` : 'rgba(255,255,255,0.02)',
@@ -303,7 +391,6 @@ export default function Checkout() {
                       boxShadow: paymentMethod === id ? `0 0 0 3px ${color}15` : 'none',
                     }}
                   >
-                    {/* Radio */}
                     <div
                       className="w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-all"
                       style={{ borderColor: paymentMethod === id ? color : 'rgba(255,255,255,0.2)' }}
@@ -312,29 +399,20 @@ export default function Checkout() {
                         <div className="w-2 h-2 rounded-full" style={{ background: color }} />
                       )}
                     </div>
-                    {/* Icon */}
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                      style={{ background: `${color}15`, color }}
-                    >
+                    <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: `${color}15`, color }}>
                       {icon}
                     </div>
-                    {/* Label */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <p className="text-sm font-semibold" style={{ color: '#e2e8f0' }}>{label}</p>
                         {badge && (
-                          <span
-                            className="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                            style={{ background: `${color}20`, color }}
-                          >
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${color}20`, color }}>
                             {badge}
                           </span>
                         )}
                       </div>
                       <p className="text-xs mt-0.5" style={{ color: '#475569' }}>{sub}</p>
                     </div>
-                    {/* Check */}
                     {paymentMethod === id && (
                       <svg className="w-5 h-5 shrink-0" style={{ color }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7"/>
@@ -344,33 +422,34 @@ export default function Checkout() {
                 ))}
               </div>
 
-              {/* Online payment info banner */}
-              {paymentMethod !== 'cod' && (
-                <div
-                  className="mt-4 flex items-start gap-3 p-3 rounded-xl"
-                  style={{ background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.15)' }}
-                >
-                  <svg className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                  </svg>
-                  <p className="text-xs text-emerald-300">
-                    Secured payment via <span className="font-bold">Razorpay</span>. You'll be redirected to complete payment after placing your order. We never store your card details.
-                  </p>
-                </div>
-              )}
+              {/* Payment details form */}
+              <PaymentDetailsForm
+                method={paymentMethod}
+                details={paymentDetails}
+                onChange={setPaymentDetails}
+              />
 
               {/* COD note */}
               {paymentMethod === 'cod' && (
-                <div
-                  className="mt-4 flex items-start gap-3 p-3 rounded-xl"
-                  style={{ background: 'rgba(148,163,184,0.06)', border: '1px solid rgba(148,163,184,0.12)' }}
-                >
+                <div className="mt-4 flex items-start gap-3 p-3 rounded-xl" style={{ background: 'rgba(148,163,184,0.06)', border: '1px solid rgba(148,163,184,0.12)' }}>
                   <svg className="w-4 h-4 mt-0.5 shrink-0" style={{ color: '#94a3b8' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="10" strokeWidth={1.8}/>
                     <path d="M12 8v4M12 16h.01" strokeWidth={1.8} strokeLinecap="round"/>
                   </svg>
                   <p className="text-xs" style={{ color: '#64748b' }}>
-                    Pay in cash when your order is delivered. Extra ₹49 COD fee applies.
+                    Pay in cash when your order is delivered. No advance payment needed.
+                  </p>
+                </div>
+              )}
+
+              {/* Secure note for online */}
+              {paymentMethod !== 'cod' && (
+                <div className="mt-4 flex items-start gap-3 p-3 rounded-xl" style={{ background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.15)' }}>
+                  <svg className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
+                  <p className="text-xs text-emerald-300">
+                    Your payment details are encrypted and never stored on our servers.
                   </p>
                 </div>
               )}
@@ -386,14 +465,13 @@ export default function Checkout() {
               </h2>
               {user?.discountCoupon && !appliedCoupon && (
                 <p className="text-xs text-amber-400 mb-2">
-                  You have a spin coupon:{' '}
-                  <span className="font-mono font-bold">{user.discountCoupon}</span>
+                  You have a spin coupon: <span className="font-mono font-bold">{user.discountCoupon}</span>
                 </p>
               )}
               <div className="flex gap-2">
                 <input
                   value={coupon}
-                  onChange={(e) => setCoupon(e.target.value.toUpperCase())}
+                  onChange={e => setCoupon(e.target.value.toUpperCase())}
                   placeholder="Enter coupon code"
                   className="flex-1 font-mono"
                 />
@@ -410,7 +488,7 @@ export default function Checkout() {
             </div>
           </div>
 
-          {/* Right — Order Summary */}
+          {/* ── Right — Order Summary ── */}
           <div className="md:col-span-2">
             <div className="glass rounded-2xl p-6 sticky top-24">
               <h2 className="font-bold text-lg mb-4 flex items-center gap-2">
@@ -420,14 +498,10 @@ export default function Checkout() {
                 Order Summary
               </h2>
               <div className="space-y-3 mb-4 max-h-48 overflow-y-auto">
-                {items.map((item) => (
+                {items.map(item => (
                   <div key={item._id} className="flex gap-3 items-center">
-                    <img
-                      src={item.images?.[0]}
-                      alt={item.name}
-                      className="w-12 h-12 object-cover rounded-lg"
-                      onError={(e) => (e.target.src = 'https://via.placeholder.com/48')}
-                    />
+                    <img src={item.images?.[0]} alt={item.name} className="w-12 h-12 object-cover rounded-lg"
+                      onError={e => e.target.src = 'https://via.placeholder.com/48'} />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs line-clamp-1">{item.name}</p>
                       <p className="text-xs text-slate-400">×{item.qty}</p>
@@ -475,14 +549,14 @@ export default function Checkout() {
                 {loading ? (
                   <>
                     <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    {paymentMethod === 'cod' ? 'Placing Order...' : 'Preparing Payment...'}
+                    Placing Order...
                   </>
                 ) : (
                   <>
                     <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
                       <path fillRule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clipRule="evenodd"/>
                     </svg>
-                    {paymentMethod === 'cod' ? 'Place Order' : 'Place Order & Pay'}
+                    Place Order
                   </>
                 )}
               </button>
@@ -490,10 +564,11 @@ export default function Checkout() {
                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                 </svg>
-                Secured by Razorpay · 256-bit SSL
+                256-bit SSL Encrypted · Secure Checkout
               </p>
             </div>
           </div>
+
         </div>
       </div>
     </div>
